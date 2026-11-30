@@ -6,8 +6,11 @@ import {
   endCurrentPresenter,
   nextAutoPresenter,
   parseVotelyState,
+  resetVotelyData,
   savePresenters,
+  startNewRound,
   startPresenter,
+  votesInRound,
   type PresenterDraft,
   type VotelyOrderMode,
   type VotelyState,
@@ -209,6 +212,49 @@ export function useVotelyHost() {
     endCurrent: () => run(() => endCurrentPresenter(state, Date.now())),
   };
 
+  /**
+   * Save the new state first so history survives a failed cleanup. Old vote rows do
+   * not count afterwards (new presenter ids), so deleting them is best effort.
+   */
+  const replaceRound = useCallback(async (build: () => VotelyState, failMessage: string) => {
+    const rowId = useVotelyHostStore.getState().roomRowId;
+    if (!rowId) return;
+    let next: VotelyState;
+    try {
+      next = build();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : failMessage);
+      return;
+    }
+    setBusy(true);
+    try {
+      await persistVotelyState(rowId, next);
+      setState(next);
+      setVotes([]);
+      setBursts([]);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : `${failMessage} Try again.`);
+      return;
+    } finally {
+      setBusy(false);
+    }
+    await clearVotes(rowId).catch((err) => console.warn("[votely] clear old hearts failed:", err));
+  }, []);
+
+  const newRound = useCallback(
+    () =>
+      replaceRound(
+        () => startNewRound(state, votes, Date.now(), newPresenterId),
+        "Could not start a new round.",
+      ),
+    [replaceRound, state, votes],
+  );
+
+  const clearData = useCallback(
+    () => replaceRound(() => resetVotelyData(state, newPresenterId), "Could not clear room data."),
+    [replaceRound, state],
+  );
+
   const closeRoom = useCallback(async () => {
     setBusy(true);
     try {
@@ -223,18 +269,6 @@ export function useVotelyHost() {
     }
   }, []);
 
-  const startOver = useCallback(async () => {
-    await closeRoom();
-    setReady(false);
-    try {
-      await openRoom();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create a new room");
-    } finally {
-      setReady(true);
-    }
-  }, [closeRoom, openRoom]);
-
   return {
     ready,
     error,
@@ -242,13 +276,14 @@ export function useVotelyHost() {
     roomId,
     roomRowId,
     state,
-    votes,
+    votes: votesInRound(votes, state),
     bursts,
     removeBurst,
     guestCount,
     actions,
+    newRound,
+    clearData,
     closeRoom,
-    startOver,
   };
 }
 

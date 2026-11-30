@@ -96,7 +96,7 @@ export function HomeScreen() {
             <span className="flex flex-1 flex-col gap-1">
               <span className="text-xl font-semibold">Join a room</span>
               <span className="text-sm leading-relaxed text-primary-fg/80">
-                Enter the hostโ€s room code and your nickname to join and play.
+                Enter the host&rsquo;s room code and your nickname to join and play.
               </span>
             </span>
             <Arrow />
@@ -127,7 +127,7 @@ export function HomeScreen() {
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.2 }}
             >
-              Guests join with the same room code and QR โ€” no separate app.
+              Guests join with the same room code and QR, no separate app.
             </motion.p>
           ) : null}
         </AnimatePresence>

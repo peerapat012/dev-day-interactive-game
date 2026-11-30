@@ -9,6 +9,8 @@ import { optionColorAt } from "@/features/quiz/components/quizOptionStyles";
 import { useQuizCountdown } from "@/features/quiz/hooks/useQuizCountdown";
 import { AUTO_LEADERBOARD_DELAY_MS } from "@/lib/quizWorkflow";
 import type { QuizWorkflowState } from "@/lib/quizWorkflow";
+import { exportFileName, quizExportSheets } from "@/lib/exportSheets";
+import { ExportXlsxButton } from "@/shared/export/ExportXlsxButton";
 import { Button } from "@/shared/ui/Button";
 import { CheckIcon } from "@/shared/ui/icons";
 import { RoomJoinPanel } from "@/shared/ui/RoomJoinPanel";
@@ -388,6 +390,7 @@ function LeaderboardView({
       >
         {hasNext ? "Next question" : "End quiz"}
       </Button>
+      <QuizExportButton state={state} />
     </PhaseFrame>
   );
 }
@@ -417,9 +420,22 @@ function PodiumView({
         <p className="text-sm text-fg-muted">Quiz complete</p>
       </div>
       <Podium topThree={topThree} />
+      <QuizExportButton state={state} />
       <Button type="button" onClick={onEndGame} className="w-full text-base font-semibold">
         Done
       </Button>
     </PhaseFrame>
+  );
+}
+
+/** Full leaderboard (every guest, not only the top shown on screen) as an Excel sheet. */
+function QuizExportButton({ state }: { state: QuizWorkflowState }) {
+  return (
+    <ExportXlsxButton
+      className="w-full"
+      disabled={state.leaderboard.length === 0}
+      fileName={() => exportFileName("quiz", state.roomId, new Date())}
+      buildSheets={() => quizExportSheets(state.deck, state.leaderboard)}
+    />
   );
 }

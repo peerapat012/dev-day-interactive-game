@@ -6,11 +6,12 @@ import { useEffect, useState } from "react";
 import { HeartBurst } from "@/features/votely/components/HeartBurst";
 import { HeartIcon } from "@/features/votely/components/HeartIcon";
 import { PresenterSetupForm } from "@/features/votely/components/PresenterSetupForm";
+import { VotelyHistory } from "@/features/votely/components/VotelyHistory";
 import { VotelyScoreboard } from "@/features/votely/components/VotelyScoreboard";
 import { useVotelyHost, type VotelyHost } from "@/features/votely/hooks/useVotelyHost";
 import {
   HEART_QUOTA,
-  countHeartsByPresenter,
+  allRounds,
   currentPresenter,
   formatDuration,
   nextAutoPresenter,
@@ -19,7 +20,10 @@ import {
   waitingPresenters,
   type Presenter,
 } from "@/lib/votelyWorkflow";
+import { exportFileName, votelyExportSheets } from "@/lib/exportSheets";
+import { ExportXlsxButton } from "@/shared/export/ExportXlsxButton";
 import { confirmDialog } from "@/shared/feedback/dialogStore";
+import { ActionGroup, ActionRow } from "@/shared/ui/ActionGroup";
 import { Button } from "@/shared/ui/Button";
 import { RoomJoinPanel } from "@/shared/ui/RoomJoinPanel";
 import { ArrowLeftIcon } from "@/shared/ui/icons";
@@ -62,43 +66,32 @@ export function VotelyHostScreen() {
     );
   }
 
-  function handleClose() {
+  function handleNewRound() {
     void confirmDialog({
-      title: "Close this room?",
-      message: "Guests will be removed and the room link will stop working.",
-      confirmLabel: "Close room",
-      tone: "danger",
-    }).then((ok) => {
-      if (ok) void host.closeRoom().then(() => router.replace("/"));
-    });
-  }
-
-  function handleStartOver() {
-    void confirmDialog({
-      title: "Start a new session?",
-      message: "This room closes and a fresh room code is created. Scores from this room are cleared from the screen.",
-      confirmLabel: "Start new session",
-      tone: "danger",
+      title: `Start round ${host.state.round + 1}?`,
+      message:
+        "This round's hearts and times are saved to History. The same presenters go back to the lobby and every guest gets a full set of hearts.",
+      confirmLabel: "Start new round",
     }).then((ok) => {
       if (ok) {
         setShowDashboard(false);
-        void host.startOver();
+        void host.newRound();
       }
     });
   }
 
   return (
     <div className="relative mx-auto flex min-h-dvh w-full max-w-6xl flex-col gap-6 px-4 pb-10 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6 sm:pt-6">
-      <header className="flex flex-wrap items-center gap-3 pr-14">
-        <Button
+      {/* pr-14 keeps clear of the fixed theme toggle; from xl the centered column no longer reaches it. */}
+      <header className="flex flex-wrap items-center gap-3 pr-14 xl:pr-0">
+        <button
           type="button"
-          variant="ghost"
           onClick={() => router.push("/")}
-          className="min-h-10 px-3"
-          aria-label="Back to home"
+          className="-ml-2 inline-flex min-h-10 items-center gap-1.5 rounded-full px-2 text-sm font-medium text-fg-muted transition-[transform,color] hover:text-fg active:scale-[0.96]"
         >
           <ArrowLeftIcon />
-        </Button>
+          Home
+        </button>
         <div className="flex items-center gap-2">
           <HeartIcon className="size-6 text-rose-500" />
           <p className="text-lg font-bold tracking-tight text-fg">Votely</p>
@@ -107,10 +100,10 @@ export function VotelyHostScreen() {
           {host.roomId}
         </p>
         <p className="text-sm text-fg-muted tabular-nums">
-          {host.guestCount} guest{host.guestCount === 1 ? "" : "s"}
+          Round {host.state.round} · {host.guestCount} guest{host.guestCount === 1 ? "" : "s"}
         </p>
-        <div className="ml-auto flex gap-2">
-          {phase === "presenting" || phase === "between" ? (
+        <div className="ml-auto flex flex-wrap gap-2">
+          {phase === "lobby" || phase === "presenting" || phase === "between" ? (
             <Button
               type="button"
               variant="ghost"
@@ -120,18 +113,17 @@ export function VotelyHostScreen() {
               Dashboard
             </Button>
           ) : null}
-          <Button type="button" variant="ghost" className="min-h-10" onClick={handleStartOver}>
-            New session
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            className="min-h-10 border-danger/30 text-danger"
-            onClick={handleClose}
-            disabled={host.busy}
-          >
-            Close room
-          </Button>
+          {phase === "between" ? (
+            <Button
+              type="button"
+              variant="ghost"
+              className="min-h-10"
+              onClick={handleNewRound}
+              disabled={host.busy}
+            >
+              New round
+            </Button>
+          ) : null}
         </div>
       </header>
 
@@ -148,7 +140,7 @@ export function VotelyHostScreen() {
           {phase === "lobby" ? <LobbyPhase host={host} /> : null}
           {phase === "presenting" ? <StagePhase host={host} now={now} /> : null}
           {phase === "between" ? <BetweenPhase host={host} now={now} /> : null}
-          {phase === "finished" ? <FinishedPhase host={host} now={now} /> : null}
+          {phase === "finished" ? <FinishedPhase host={host} now={now} onNewRound={handleNewRound} /> : null}
         </motion.main>
       </AnimatePresence>
 
@@ -171,12 +163,18 @@ export function VotelyHostScreen() {
               onClick={(e) => e.stopPropagation()}
             >
               <div className="mb-4 flex items-center justify-between">
-                <h2 className="text-xl font-bold text-fg">Scores so far</h2>
-                <Button type="button" variant="ghost" className="min-h-10" onClick={() => setShowDashboard(false)}>
-                  Close
-                </Button>
+                <h2 className="text-xl font-bold text-fg">Round {host.state.round} scores</h2>
+                <div className="flex gap-2">
+                  <VotelyExportButton host={host} />
+                  <Button type="button" variant="ghost" className="min-h-10" onClick={() => setShowDashboard(false)}>
+                    Close
+                  </Button>
+                </div>
               </div>
               <VotelyScoreboard presenters={host.state.presenters} votes={host.votes} nowMs={now} />
+              <div className="mt-6">
+                <VotelyHistory history={host.state.history} />
+              </div>
             </motion.section>
           </motion.div>
         ) : null}
@@ -205,6 +203,76 @@ function SetupPhase({ host }: { host: VotelyHost }) {
         />
       </div>
     </section>
+  );
+}
+
+/** Same Session and Danger zone groups the other host modes show in their lobby. */
+function RoomActions({ host }: { host: VotelyHost }) {
+  const router = useRouter();
+
+  function handleClearData() {
+    void confirmDialog({
+      title: "Clear room data?",
+      message:
+        "All hearts and round history are removed. The presenter list stays and the room goes back to round 1. Guests keep the same link.",
+      confirmLabel: "Clear data",
+      tone: "danger",
+    }).then((ok) => {
+      if (ok) void host.clearData();
+    });
+  }
+
+  function handleClose() {
+    void confirmDialog({
+      title: "Close this room?",
+      message:
+        "Guests will be removed, the room link will stop working, and you will return to the home page.",
+      confirmLabel: "Close room",
+      tone: "danger",
+    }).then((ok) => {
+      if (ok) void host.closeRoom().then(() => router.replace("/"));
+    });
+  }
+
+  return (
+    <ActionGroup title="Danger zone" tone="danger">
+      <ActionRow description="Removes all hearts and round history for this room. The presenter list and room code stay.">
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={handleClearData}
+          disabled={host.busy}
+          className="w-full border-danger/30 text-danger sm:w-auto"
+        >
+          Clear room data
+        </Button>
+      </ActionRow>
+      <ActionRow description="End the live session: guests are removed, the room link stops working, and you return to the home page.">
+        <Button
+          type="button"
+          variant="danger"
+          onClick={handleClose}
+          disabled={host.busy}
+          className="w-full sm:w-auto"
+        >
+          Close room & end session
+        </Button>
+      </ActionRow>
+    </ActionGroup>
+  );
+}
+
+/** Every round so far, including the live one, as one Excel sheet. */
+function VotelyExportButton({ host }: { host: VotelyHost }) {
+  const { state } = host;
+  const hasResults = state.history.length > 0 || state.presenters.some((p) => p.startedAtMs !== null);
+  return (
+    <ExportXlsxButton
+      className="min-h-10"
+      disabled={!hasResults}
+      fileName={() => exportFileName("votely", host.roomId, new Date())}
+      buildSheets={() => votelyExportSheets(allRounds(state, host.votes, Date.now()))}
+    />
   );
 }
 
@@ -300,17 +368,27 @@ function LobbyPhase({ host }: { host: VotelyHost }) {
   const presenters = sortPresenters(host.state.presenters);
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,7fr)_minmax(0,3fr)]">
-      <RoomJoinPanel roomId={host.roomId} />
+      <div className="flex flex-col gap-6">
+        <RoomJoinPanel roomId={host.roomId} />
+        <RoomActions host={host} />
+      </div>
       <section className="flex flex-col gap-4">
         <div className="flex items-end justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-fg">Lobby</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-fg">
+              Lobby{host.state.round > 1 ? ` · Round ${host.state.round}` : ""}
+            </h1>
             <p className="text-sm text-fg-muted">
               {presenters.length} presenter{presenters.length === 1 ? "" : "s"} ready. Guests get{" "}
               {HEART_QUOTA} hearts each.
             </p>
           </div>
-          <Button type="button" variant="ghost" className="min-h-10" onClick={host.actions.editPresenters}>
+          <Button
+            type="button"
+            variant="ghost"
+            className="min-h-10 shrink-0 whitespace-nowrap px-4"
+            onClick={host.actions.editPresenters}
+          >
             Edit list
           </Button>
         </div>
@@ -368,7 +446,6 @@ function BetweenPhase({ host, now }: { host: VotelyHost; now: number }) {
   const last = [...host.state.presenters]
     .filter((p) => p.endedAtMs !== null)
     .sort((a, b) => (b.endedAtMs ?? 0) - (a.endedAtMs ?? 0))[0];
-  const hearts = last ? countHeartsByPresenter(host.votes).get(last.id) ?? 0 : 0;
   const waiting = waitingPresenters(host.state);
 
   return (
@@ -378,20 +455,11 @@ function BetweenPhase({ host, now }: { host: VotelyHost; now: number }) {
           <>
             <p className="text-sm font-semibold uppercase tracking-[0.2em] text-fg-muted">Turn ended</p>
             <h1 className="text-4xl font-bold tracking-tight text-fg">{last.name}</h1>
-            <div className="flex justify-center gap-8">
-              <div>
-                <p className="text-xs uppercase tracking-wide text-fg-muted">Time</p>
-                <p className="font-mono text-3xl font-bold tabular-nums text-fg">
-                  {formatDuration(presentingDurationMs(last, now))}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs uppercase tracking-wide text-rose-500">Hearts</p>
-                <p className="flex items-center gap-1.5 text-3xl font-bold tabular-nums text-rose-500">
-                  <HeartIcon className="size-7" />
-                  {hearts}
-                </p>
-              </div>
+            <div>
+              <p className="text-xs uppercase tracking-wide text-fg-muted">Time</p>
+              <p className="font-mono text-3xl font-bold tabular-nums text-fg">
+                {formatDuration(presentingDurationMs(last, now))}
+              </p>
             </div>
           </>
         ) : null}
@@ -410,11 +478,21 @@ function BetweenPhase({ host, now }: { host: VotelyHost; now: number }) {
   );
 }
 
-function FinishedPhase({ host, now }: { host: VotelyHost; now: number }) {
+function FinishedPhase({
+  host,
+  now,
+  onNewRound,
+}: {
+  host: VotelyHost;
+  now: number;
+  onNewRound: () => void;
+}) {
   return (
     <section className="mx-auto w-full max-w-3xl">
       <div className="mb-6 text-center">
-        <p className="text-sm font-semibold uppercase tracking-[0.2em] text-rose-500">Final results</p>
+        <p className="text-sm font-semibold uppercase tracking-[0.2em] text-rose-500">
+          Round {host.state.round} results
+        </p>
         <h1 className="mt-2 text-4xl font-bold tracking-tight text-fg">Heart dashboard</h1>
         <p className="mt-2 text-fg-muted tabular-nums">
           {host.votes.length} heart{host.votes.length === 1 ? "" : "s"} from {host.guestCount} guest
@@ -422,6 +500,18 @@ function FinishedPhase({ host, now }: { host: VotelyHost; now: number }) {
         </p>
       </div>
       <VotelyScoreboard presenters={host.state.presenters} votes={host.votes} nowMs={now} />
+      <div className="mt-6 flex flex-wrap justify-center gap-3">
+        <Button type="button" disabled={host.busy} onClick={onNewRound}>
+          Start round {host.state.round + 1}
+        </Button>
+        <VotelyExportButton host={host} />
+      </div>
+      <div className="mt-10">
+        <VotelyHistory history={host.state.history} />
+      </div>
+      <div className="mt-10">
+        <RoomActions host={host} />
+      </div>
     </section>
   );
 }

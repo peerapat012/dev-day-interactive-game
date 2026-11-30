@@ -12,6 +12,7 @@ import {
   checkVote,
   parseVotelyState,
   remainingHearts,
+  votesInRound,
   type VotelyState,
 } from "@/lib/votelyWorkflow";
 import { getAppwriteClient } from "@/services/appwrite/client";
@@ -120,7 +121,7 @@ const MAX_SEQ_RETRIES = 3;
 const CONFLICT_STATUS = 409;
 
 /**
- * Row id from (room, voter, seq) with seq in 1..HEART_QUOTA. Two taps from two
+ * Row id from (room, round, voter, seq) with seq in 1..HEART_QUOTA. Two taps from two
  * tabs that pick the same seq collide with a 409 instead of passing the quota.
  * This guards honest clients only; the rule is not enforced on a server.
  */
@@ -136,8 +137,8 @@ function fnv1a(text: string, seed: number): string {
  * Plain hash, not crypto: `crypto.subtle` is missing on plain-http LAN URLs,
  * which is how phones open the dev server. Only uniqueness matters here.
  */
-function voteRowId(roomRowId: string, voterId: string, seq: number): string {
-  const key = `${roomRowId}:${voterId}:${seq}`;
+function voteRowId(roomRowId: string, round: number, voterId: string, seq: number): string {
+  const key = `${roomRowId}:${round}:${voterId}:${seq}`;
   return `v${[1, 2, 3, 4].map((seed) => fnv1a(key, seed)).join("")}`;
 }
 
@@ -149,7 +150,7 @@ export async function sendHeart(
   const voterId = await getMyUserId();
 
   for (let attempt = 0; attempt < MAX_SEQ_RETRIES; attempt += 1) {
-    const used = (await listVotes(roomRowId, voterId)).length;
+    const used = votesInRound(await listVotes(roomRowId, voterId), state).length;
     const check = checkVote(state, presenterId, used);
     if (!check.ok) {
       return { ok: false, remaining: remainingHearts(used), error: VOTE_REJECT_MESSAGES[check.reason] };
@@ -158,7 +159,7 @@ export async function sendHeart(
       await getTablesDB().createRow({
         databaseId: APPWRITE.databaseId,
         tableId: APPWRITE.votesTableId,
-        rowId: voteRowId(roomRowId, voterId, check.seq),
+        rowId: voteRowId(roomRowId, state.round, voterId, check.seq),
         data: {
           roomId: roomRowId,
           presenterId,

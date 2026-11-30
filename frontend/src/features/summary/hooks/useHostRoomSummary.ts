@@ -393,6 +393,7 @@ export function useHostRoomSummary({ isActive }: { isActive: boolean }) {
       state.status === "loading_saved" ||
       state.status === "generating" ||
       isResetting,
+    entries: roomEntries,
     entryCount: roomEntries.length,
     retry,
     regenerate,

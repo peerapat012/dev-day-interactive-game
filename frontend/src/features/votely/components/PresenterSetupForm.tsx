@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { Presenter, PresenterDraft } from "@/lib/votelyWorkflow";
+import { duplicateOrders, type Presenter, type PresenterDraft } from "@/lib/votelyWorkflow";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { CloseIcon, PlusIcon } from "@/shared/ui/icons";
@@ -27,6 +27,8 @@ export function PresenterSetupForm({
 }) {
   const [rows, setRows] = useState<Row[]>(() => rowsFrom(initial));
   const filled = rows.filter((r) => r.name.trim()).length;
+  const dupes = duplicateOrders(rows);
+  const isDuplicate = (row: Row) => Boolean(row.name.trim()) && dupes.has(row.order);
 
   function update(key: number, patch: Partial<PresenterDraft>) {
     setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)));
@@ -49,6 +51,7 @@ export function PresenterSetupForm({
       className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
+        if (dupes.size > 0) return;
         onSave(rows.map(({ order, name, idea }) => ({ order, name, idea })));
       }}
     >
@@ -70,9 +73,11 @@ export function PresenterSetupForm({
               min={1}
               inputMode="numeric"
               aria-label={`Order for presenter ${index + 1}`}
+              aria-invalid={isDuplicate(row)}
+              aria-describedby={isDuplicate(row) ? "order-error" : undefined}
               value={row.order}
               onChange={(e) => update(row.key, { order: Number(e.target.value) || 1 })}
-              className="text-center tabular-nums"
+              className={`text-center tabular-nums ${isDuplicate(row) ? "border-danger! text-danger" : ""}`}
             />
             <Input
               aria-label={`Name for presenter ${index + 1}`}
@@ -102,12 +107,18 @@ export function PresenterSetupForm({
         ))}
       </ul>
 
+      {dupes.size > 0 ? (
+        <p id="order-error" role="alert" className="text-sm text-danger">
+          Each presenter needs a different order. Change order {[...dupes].join(", ")}.
+        </p>
+      ) : null}
+
       <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
         <Button type="button" variant="ghost" onClick={addRow}>
           <PlusIcon className="mr-1.5 size-4" />
           Add presenter
         </Button>
-        <Button type="submit" disabled={saving || filled === 0}>
+        <Button type="submit" disabled={saving || filled === 0 || dupes.size > 0}>
           {saving ? "Saving…" : `Save ${filled} presenter${filled === 1 ? "" : "s"} and open lobby`}
         </Button>
       </div>

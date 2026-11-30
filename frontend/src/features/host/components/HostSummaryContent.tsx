@@ -8,6 +8,9 @@ import { getGroupContributors } from "@/lib/aggregateEntries";
 import { buildContributorTags } from "@/lib/contributorTags";
 import { getSummaryTopicLabel } from "@/lib/hostSummaryState";
 import { ROUND_QUESTION_MAX_LENGTH } from "@/lib/constants";
+import { exportFileName, wordCloudExportSheets } from "@/lib/exportSheets";
+import { getSavedRounds } from "@/services/appwrite/rooms";
+import { ExportXlsxButton } from "@/shared/export/ExportXlsxButton";
 import { confirmDialog } from "@/shared/feedback/dialogStore";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
@@ -41,6 +44,7 @@ export function HostSummaryContent({ isActive }: { isActive: boolean }) {
     error,
     question,
     isResetting,
+    entries,
     entryCount,
     retry,
     regenerate,
@@ -117,6 +121,21 @@ export function HostSummaryContent({ isActive }: { isActive: boolean }) {
         >
           Summary history
         </Button>
+
+        <ExportXlsxButton
+          disabled={!roomRowId || busy}
+          className="w-full shrink-0 px-6 py-3 sm:w-auto"
+          fileName={() => exportFileName("wordcloud", roomId, new Date())}
+          buildSheets={async () =>
+            wordCloudExportSheets({
+              question,
+              entries,
+              groups: topGroups,
+              summaries,
+              savedRounds: await getSavedRounds(roomRowId),
+            })
+          }
+        />
       </motion.div>
 
       <SummaryHistoryModal

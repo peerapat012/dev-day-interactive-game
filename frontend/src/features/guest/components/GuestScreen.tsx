@@ -82,7 +82,7 @@ export function GuestScreen() {
     };
   }, [canShowLobby, qrRoomResolved, resetJoinForm, storedRoomId, storesReady]);
 
-  /** QR URL differs from persisted session โ€” drop stale room but keep `?room=` for the scan. */
+  /** QR URL differs from persisted session, so drop stale room but keep `?room=` for the scan. */
   useEffect(() => {
     if (!storesReady || !qrRoomResolved || canShowLobby) return;
 
@@ -101,7 +101,7 @@ export function GuestScreen() {
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
       >
-        Loadingโ€ฆ
+        Loading…
       </motion.div>
     );
   }
@@ -140,7 +140,7 @@ export function GuestScreen() {
                 <span className="font-mono font-semibold text-primary-text">
                   {roomFromUrl}
                 </span>{" "}
-                from QR โ€” confirm the code and enter your nickname.
+                from QR. Confirm the code and enter your nickname.
               </>
             ) : (
               "Enter the room code from the host (or scan their QR) and your nickname."

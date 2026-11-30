@@ -7,6 +7,7 @@ import {
   currentPresenter,
   parseVotelyState,
   remainingHearts,
+  votesInRound,
   type VotelyState,
 } from "@/lib/votelyWorkflow";
 import { getRoomByCode } from "@/services/appwrite/rooms";
@@ -50,9 +51,7 @@ export function useVotelyGuest() {
 
     void (async () => {
       try {
-        const userId = await getMyUserId();
-        const [mine] = await Promise.all([listVotes(roomRowId, userId), refreshState()]);
-        if (!cancelled) setConfirmedRemaining(remainingHearts(mine.length));
+        await refreshState();
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : "Could not open Votely");
       } finally {
@@ -77,6 +76,25 @@ export function useVotelyGuest() {
       window.clearInterval(timer);
     };
   }, [roomCode, roomRowId]);
+
+  /** Hearts reset each round, so recount whenever the round or its presenters change. */
+  const presenterKey = state.presenters.map((p) => p.id).join(",");
+  useEffect(() => {
+    if (!roomRowId || !presenterKey) return;
+    let cancelled = false;
+    const roundState = stateRef.current;
+    void (async () => {
+      try {
+        const mine = await listVotes(roomRowId, await getMyUserId());
+        if (!cancelled) setConfirmedRemaining(remainingHearts(votesInRound(mine, roundState).length));
+      } catch (err) {
+        console.warn("[votely] could not load your hearts:", err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [roomRowId, state.round, presenterKey]);
 
   const presenter = currentPresenter(state);
   const canVote = state.phase === "presenting" && Boolean(presenter) && remaining > 0;

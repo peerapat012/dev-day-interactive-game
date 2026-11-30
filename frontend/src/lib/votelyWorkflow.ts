@@ -17,11 +17,30 @@ export interface Presenter {
   endedAtMs: number | null;
 }
 
+export interface RoundResult {
+  name: string;
+  idea: string;
+  order: number;
+  hearts: number;
+  rank: number;
+  /** Null when the presenter never went on stage that round. */
+  durationMs: number | null;
+}
+
+export interface VotelyRound {
+  round: number;
+  endedAtMs: number;
+  results: RoundResult[];
+}
+
 export interface VotelyState {
   phase: VotelyPhase;
   orderMode: VotelyOrderMode;
   presenters: Presenter[];
   currentPresenterId: string | null;
+  /** Starts at 1. Vote row ids include it, so seq numbers restart each round. */
+  round: number;
+  history: VotelyRound[];
 }
 
 export interface PresenterDraft {
@@ -55,6 +74,8 @@ export const EMPTY_VOTELY_STATE: VotelyState = {
   orderMode: "auto",
   presenters: [],
   currentPresenterId: null,
+  round: 1,
+  history: [],
 };
 
 export function parseVotelyState(raw: string | null | undefined): VotelyState {
@@ -69,6 +90,8 @@ export function parseVotelyState(raw: string | null | undefined): VotelyState {
       orderMode: parsed.orderMode === "manual" ? "manual" : "auto",
       presenters: parsed.presenters,
       currentPresenterId: parsed.currentPresenterId ?? null,
+      round: typeof parsed.round === "number" && parsed.round >= 1 ? parsed.round : 1,
+      history: Array.isArray(parsed.history) ? parsed.history : [],
     };
   } catch {
     return EMPTY_VOTELY_STATE;
@@ -79,12 +102,28 @@ export function sortPresenters(presenters: Presenter[]): Presenter[] {
   return [...presenters].sort((a, b) => a.order - b.order);
 }
 
+/** Order numbers used by more than one named draft. Unnamed rows are ignored, since save drops them. */
+export function duplicateOrders(drafts: PresenterDraft[]): Set<number> {
+  const seen = new Set<number>();
+  const dupes = new Set<number>();
+  for (const d of drafts) {
+    if (!d.name.trim()) continue;
+    if (seen.has(d.order)) dupes.add(d.order);
+    seen.add(d.order);
+  }
+  return dupes;
+}
+
 /** Drafts with an empty name are dropped; ids are stable per save. */
 export function savePresenters(
   state: VotelyState,
   drafts: PresenterDraft[],
   makeId: () => string,
 ): VotelyState {
+  const dupes = duplicateOrders(drafts);
+  if (dupes.size > 0) {
+    throw new Error(`Each presenter needs a different order. Used more than once: ${[...dupes].join(", ")}.`);
+  }
   const presenters = drafts
     .map((d) => ({ ...d, name: d.name.trim(), idea: d.idea.trim() }))
     .filter((d) => d.name.length > 0)
@@ -191,6 +230,75 @@ export function buildScoreboard(presenters: Presenter[], votes: VoteLike[]): Sco
     }
     return { ...row, rank };
   });
+}
+
+/** Votes cast for this round's presenters. Older rounds use other presenter ids. */
+export function votesInRound<T extends VoteLike>(votes: T[], state: VotelyState): T[] {
+  const ids = new Set(state.presenters.map((p) => p.id));
+  return votes.filter((v) => ids.has(v.presenterId));
+}
+
+/** Same people, nobody has presented yet. New ids keep old hearts from counting. */
+function freshPresenters(presenters: Presenter[], makeId: () => string): Presenter[] {
+  return presenters.map((p) => ({ ...p, id: makeId(), startedAtMs: null, endedAtMs: null }));
+}
+
+/**
+ * Save this round's results to history and reset the same presenters for a new
+ * round. New presenter ids keep old hearts out of the new round's counts and quota.
+ */
+export function startNewRound(
+  state: VotelyState,
+  votes: VoteLike[],
+  nowMs: number,
+  makeId: () => string,
+): VotelyState {
+  if (state.phase !== "between" && state.phase !== "finished") {
+    throw new Error("End the current turn before starting a new round.");
+  }
+  return {
+    ...state,
+    phase: "lobby",
+    currentPresenterId: null,
+    round: state.round + 1,
+    history: [...state.history, roundSnapshot(state, votes, nowMs)],
+    presenters: freshPresenters(state.presenters, makeId),
+  };
+}
+
+/** The live round's results, ranked by hearts. A live presenter's time runs to `nowMs`. */
+export function roundSnapshot(state: VotelyState, votes: VoteLike[], nowMs: number): VotelyRound {
+  const results = buildScoreboard(state.presenters, votes).map<RoundResult>((row) => ({
+    name: row.presenter.name,
+    idea: row.presenter.idea,
+    order: row.presenter.order,
+    hearts: row.hearts,
+    rank: row.rank,
+    durationMs:
+      row.presenter.startedAtMs === null ? null : presentingDurationMs(row.presenter, nowMs),
+  }));
+  return { round: state.round, endedAtMs: nowMs, results };
+}
+
+/** History plus the live round when anyone has presented in it. */
+export function allRounds(state: VotelyState, votes: VoteLike[], nowMs: number): VotelyRound[] {
+  const started = state.presenters.some((p) => p.startedAtMs !== null);
+  return started ? [...state.history, roundSnapshot(state, votes, nowMs)] : state.history;
+}
+
+/** Drop every round's hearts and history but keep the presenter list, back at round 1. */
+export function resetVotelyData(state: VotelyState, makeId: () => string): VotelyState {
+  if (state.phase === "presenting") {
+    throw new Error("End the current turn before clearing room data.");
+  }
+  return {
+    ...state,
+    phase: state.presenters.length > 0 ? "lobby" : "setup",
+    currentPresenterId: null,
+    round: 1,
+    history: [],
+    presenters: freshPresenters(state.presenters, makeId),
+  };
 }
 
 export function remainingHearts(usedHearts: number): number {

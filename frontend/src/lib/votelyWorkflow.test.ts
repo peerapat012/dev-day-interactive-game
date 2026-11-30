@@ -4,13 +4,17 @@ import {
   HEART_QUOTA,
   buildScoreboard,
   checkVote,
+  duplicateOrders,
   endCurrentPresenter,
   formatDuration,
   nextAutoPresenter,
   parseVotelyState,
   presentingDurationMs,
+  resetVotelyData,
   savePresenters,
+  startNewRound,
   startPresenter,
+  votesInRound,
   type VotelyState,
 } from "@/lib/votelyWorkflow";
 
@@ -49,6 +53,75 @@ describe("savePresenters", () => {
 
   it("rejects an empty list", () => {
     expect(() => savePresenters(EMPTY_VOTELY_STATE, [], idMaker())).toThrow();
+  });
+
+  it("rejects two named presenters with the same order, ignoring empty rows", () => {
+    const drafts = [
+      { order: 1, name: "Ann", idea: "" },
+      { order: 1, name: "Bee", idea: "" },
+      { order: 2, name: "", idea: "" },
+      { order: 2, name: "Cat", idea: "" },
+    ];
+    expect([...duplicateOrders(drafts)]).toEqual([1]);
+    expect(() => savePresenters(EMPTY_VOTELY_STATE, drafts, idMaker())).toThrow(/different order/);
+  });
+});
+
+describe("startNewRound", () => {
+  it("saves results to history and resets the same presenters with new ids", () => {
+    const makeId = idMaker();
+    let state = savePresenters(
+      EMPTY_VOTELY_STATE,
+      [
+        { order: 1, name: "Ann", idea: "A" },
+        { order: 2, name: "Bee", idea: "B" },
+      ],
+      makeId,
+    );
+    const [ann, bee] = state.presenters;
+    state = startPresenter(state, ann!.id, 0);
+    state = endCurrentPresenter(state, 5_000);
+    const votes = [{ presenterId: ann!.id }, { presenterId: ann!.id }];
+
+    const next = startNewRound(state, votes, 9_000, makeId);
+
+    expect(next.phase).toBe("lobby");
+    expect(next.round).toBe(2);
+    expect(next.history).toEqual([
+      {
+        round: 1,
+        endedAtMs: 9_000,
+        results: [
+          { name: "Ann", idea: "A", order: 1, hearts: 2, rank: 1, durationMs: 5_000 },
+          { name: "Bee", idea: "B", order: 2, hearts: 0, rank: 2, durationMs: null },
+        ],
+      },
+    ]);
+    expect(next.presenters.map((p) => p.name)).toEqual(["Ann", "Bee"]);
+    expect(next.presenters.every((p) => p.startedAtMs === null)).toBe(true);
+    expect(next.presenters.map((p) => p.id)).not.toContain(ann!.id);
+    expect(votesInRound(votes, next)).toEqual([]);
+    expect(votesInRound([{ presenterId: bee!.id }], state)).toHaveLength(1);
+  });
+
+  it("clear data drops history and goes back to round 1 with the same people", () => {
+    let state = lobbyWithThree();
+    for (const p of [...state.presenters]) {
+      state = startPresenter(state, p.id, 0);
+      state = endCurrentPresenter(state, 1);
+    }
+    state = startNewRound(state, [], 2, idMaker());
+    const cleared = resetVotelyData(state, idMaker());
+    expect(cleared.round).toBe(1);
+    expect(cleared.history).toEqual([]);
+    expect(cleared.phase).toBe("lobby");
+    expect(cleared.presenters.map((p) => p.name)).toEqual(["Ann", "Bee", "Cat"]);
+  });
+
+  it("refuses while someone is presenting", () => {
+    let state = lobbyWithThree();
+    state = startPresenter(state, state.presenters[0]!.id, 0);
+    expect(() => startNewRound(state, [], 1, idMaker())).toThrow();
   });
 });
 
