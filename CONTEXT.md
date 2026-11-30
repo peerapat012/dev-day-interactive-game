@@ -89,3 +89,31 @@ _Avoid_: restart, replay
 **Mode switch**:
 The host changing a live room between Word Cloud and Quiz in place. The room code, row and guests stay; guest screens follow the new mode automatically. Word cloud data is kept; entering Quiz always starts from a fresh lobby with no old answers.
 _Avoid_: change game, new room
+
+## Votely
+
+**Votely mode**:
+A room mode where guests give hearts to people presenting ideas, one at a time, on the host's cue. It does not take part in a Mode switch.
+_Avoid_: voting mode, like mode
+
+**Presenter**:
+A person on the host's list who presents an idea. Each has an order, a name and an idea topic. Presenters are not guests and do not join the room.
+_Avoid_: speaker, sharer
+
+**Presenting turn**:
+The span from the host starting a presenter to the host ending them. The host screen shows a timer that counts up from the start of the turn. Only one turn is live at a time.
+_Avoid_: slot, round
+
+**Presentation order**:
+Either auto, where the next presenter is the lowest order not yet started, or host picks, where the host chooses any presenter who has not presented.
+
+**Heart**:
+One vote from a guest for the presenter whose turn is live. A guest may give several hearts to the same presenter.
+_Avoid_: like, point
+
+**Heart quota**:
+The 10 hearts each guest has for the whole room, across all presenters. The guest's device checks it before writing a heart; nothing on a server enforces it.
+
+**Heart dashboard**:
+The ranked list of presenters by hearts received, with each turn's duration. It opens automatically after the last turn, and the host can open it between turns.
+_Avoid_: leaderboard (that is the quiz term)

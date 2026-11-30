@@ -5,7 +5,7 @@ export type QuizPhase =
   | "leaderboard"
   | "podium";
 
-export type RoomMode = "wordcloud" | "quiz";
+export type RoomMode = "wordcloud" | "quiz" | "votely";
 
 export interface QuizOption {
   id: string;

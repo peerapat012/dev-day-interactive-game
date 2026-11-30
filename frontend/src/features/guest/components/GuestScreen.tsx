@@ -8,6 +8,7 @@ import { GuestMessagePanel } from "@/features/guest/components/GuestMessagePanel
 import { useRoomClosedKick } from "@/features/guest/hooks/useRoomClosedKick";
 import { useRoomModeSync } from "@/features/guest/hooks/useRoomModeSync";
 import { QuizGuestScreen } from "@/features/quiz/components/QuizGuestScreen";
+import { VotelyGuestScreen } from "@/features/votely/components/VotelyGuestScreen";
 import { readJoinFormEpoch } from "@/lib/guestJoinEpoch";
 import {
   guestPathWithRoom,
@@ -167,6 +168,10 @@ export function GuestScreen() {
         />
       </div>
     );
+  }
+
+  if (mode === "votely") {
+    return <VotelyGuestScreen onLeaveRoom={() => void resetJoinForm()} />;
   }
 
   if (mode === "quiz") {

@@ -1,3 +1,4 @@
+import { parseRoomMode } from "@/lib/roomMode";
 import { Channel, Query, Realtime, type RealtimeSubscription } from "appwrite";
 import { APPWRITE } from "@/lib/constants";
 import { getAppwriteClient } from "@/services/appwrite/client";
@@ -166,7 +167,7 @@ export async function subscribeToRoomMode(
         if (response.events?.some((event) => event.endsWith(".delete"))) return;
         const payload = response.payload as Record<string, unknown> | undefined;
         if (!payload || (payload.roomId as string) !== roomId) return;
-        onMode(payload.mode === "quiz" ? "quiz" : "wordcloud");
+        onMode(parseRoomMode(payload.mode));
       },
       [Query.equal("roomId", roomId)],
     );

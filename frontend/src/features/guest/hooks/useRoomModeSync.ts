@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { getRoomByCode } from "@/services/appwrite/rooms";
 import { subscribeToRoomMode } from "@/services/appwrite/realtime";
 import { useRoomStore } from "@/store/roomStore";
+import type { RoomMode } from "@/types/quiz";
 
 const POLL_MS = 4000;
 
@@ -20,7 +21,7 @@ export function useRoomModeSync(active: boolean) {
     let cancelled = false;
     let unsubscribe: (() => void) | undefined;
 
-    const apply = (mode: "wordcloud" | "quiz") => {
+    const apply = (mode: RoomMode) => {
       if (cancelled) return;
       const { mode: current, setMode } = useRoomStore.getState();
       if (current !== mode) setMode(mode);

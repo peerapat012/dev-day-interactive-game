@@ -3,6 +3,7 @@ import { APPWRITE } from "@/lib/constants";
 import { normalizeRoundQuestion } from "@/lib/roundQuestion";
 import { deriveIsSummaryFromSummarizeJson } from "@/lib/hostSummaryState";
 import { generateRoomCode } from "@/lib/roomCode";
+import { parseRoomMode } from "@/lib/roomMode";
 import { findUnknownOptionalColumns, withoutColumns } from "@/lib/roomOptionalColumns";
 import { getAppwriteClient } from "@/services/appwrite/client";
 import { ensureGuestSession } from "@/services/appwrite/auth";
@@ -91,7 +92,7 @@ function mapRoom(row: Record<string, unknown>): Room {
     savedSnapshotsJson: (row.savedSnapshotsJson as string) ?? "[]",
     isSummary,
     roundQuestion: (row.roundQuestion as string) ?? "",
-    mode: (row.mode as Room["mode"]) ?? "wordcloud",
+    mode: parseRoomMode(row.mode),
     gameStateJson: (row.gameStateJson as string) ?? "",
     lastSavedAt: (row.lastSavedAt as string) || undefined,
     createdAt: row.createdAt as string,

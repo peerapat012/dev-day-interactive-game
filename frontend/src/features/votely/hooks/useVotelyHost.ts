@@ -1,0 +1,255 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  EMPTY_VOTELY_STATE,
+  endCurrentPresenter,
+  nextAutoPresenter,
+  parseVotelyState,
+  savePresenters,
+  startPresenter,
+  type PresenterDraft,
+  type VotelyOrderMode,
+  type VotelyState,
+} from "@/lib/votelyWorkflow";
+import { ensureGuestSession } from "@/services/appwrite/auth";
+import { listGuestsByRoom } from "@/services/appwrite/guests";
+import { closeRoomSession } from "@/services/appwrite/rooms";
+import {
+  clearVotes,
+  createVotelyRoom,
+  getVotelyRoomByCode,
+  listVotes,
+  persistVotelyState,
+  subscribeToVotes,
+  type HeartVote,
+} from "@/services/appwrite/votely";
+import { toast } from "@/shared/feedback/toastStore";
+import { useVotelyHostStore } from "@/store/votelyHostStore";
+
+const POLL_MS = 4000;
+const MAX_BURSTS = 60;
+/** Each vote floats a random number of hearts, so the screen does not reveal vote counts. */
+const MIN_HEARTS_PER_VOTE = 1;
+const MAX_HEARTS_PER_VOTE = 5;
+
+function burstForVote(voteId: string): HeartBurstItem[] {
+  const span = MAX_HEARTS_PER_VOTE - MIN_HEARTS_PER_VOTE + 1;
+  const count = MIN_HEARTS_PER_VOTE + Math.floor(Math.random() * span);
+  return Array.from({ length: count }, (_, i) => ({ id: `${voteId}-${i}` }));
+}
+
+export interface HeartBurstItem {
+  id: string;
+}
+
+function newPresenterId(): string {
+  return `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function useVotelyHost() {
+  const roomId = useVotelyHostStore((s) => s.roomId);
+  const roomRowId = useVotelyHostStore((s) => s.roomRowId);
+
+  const [hydrated, setHydrated] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [state, setState] = useState<VotelyState>(EMPTY_VOTELY_STATE);
+  const [votes, setVotes] = useState<HeartVote[]>([]);
+  const [bursts, setBursts] = useState<HeartBurstItem[]>([]);
+  const [guestCount, setGuestCount] = useState(0);
+  const seenVoteIds = useRef(new Set<string>());
+
+  useEffect(() => {
+    const done = () => setHydrated(true);
+    const unsub = useVotelyHostStore.persist.onFinishHydration(done);
+    if (useVotelyHostStore.persist.hasHydrated()) done();
+    return unsub;
+  }, []);
+
+  /** Add votes we have not seen; each new one also floats a heart. */
+  const absorbVotes = useCallback((incoming: HeartVote[], animate: boolean) => {
+    const fresh = incoming.filter((v) => !seenVoteIds.current.has(v.$id));
+    if (fresh.length === 0) return;
+    for (const v of fresh) seenVoteIds.current.add(v.$id);
+    setVotes((prev) => [...prev, ...fresh]);
+    if (animate) {
+      setBursts((prev) => [...prev, ...fresh.flatMap((v) => burstForVote(v.$id))].slice(-MAX_BURSTS));
+    }
+  }, []);
+
+  const removeBurst = useCallback((id: string) => {
+    setBursts((prev) => prev.filter((b) => b.id !== id));
+  }, []);
+
+  const openRoom = useCallback(async () => {
+    const store = useVotelyHostStore.getState();
+    let code = store.roomId;
+    let rowId = store.roomRowId;
+    let loaded = EMPTY_VOTELY_STATE;
+
+    if (code && rowId) {
+      const existing = await getVotelyRoomByCode(code);
+      if (existing && existing.$id === rowId) {
+        loaded = parseVotelyState(existing.gameStateJson);
+      } else {
+        code = "";
+        rowId = "";
+      }
+    }
+    if (!code || !rowId) {
+      const room = await createVotelyRoom();
+      code = room.roomId;
+      rowId = room.$id;
+      store.setRoom(code, rowId);
+    }
+
+    seenVoteIds.current = new Set();
+    setVotes([]);
+    setBursts([]);
+    setState(loaded);
+    absorbVotes(await listVotes(rowId), false);
+  }, [absorbVotes]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        await ensureGuestSession();
+        await openRoom();
+      } catch (err) {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Could not open Votely host");
+      } finally {
+        if (!cancelled) setReady(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated, openRoom]);
+
+  /** Realtime for instant hearts; polling catches anything the socket missed. */
+  useEffect(() => {
+    if (!ready || !roomRowId || !roomId) return;
+    let cancelled = false;
+    let unsubscribe: (() => void) | undefined;
+
+    void subscribeToVotes(roomRowId, (vote) => absorbVotes([vote], true)).then((r) => {
+      if (cancelled) r.unsubscribe();
+      else unsubscribe = r.unsubscribe;
+    });
+
+    async function poll() {
+      try {
+        const [allVotes, guests] = await Promise.all([
+          listVotes(roomRowId),
+          listGuestsByRoom(roomId),
+        ]);
+        if (cancelled) return;
+        absorbVotes(allVotes, true);
+        setGuestCount(guests.length);
+      } catch {
+        /* transient network; retry next tick */
+      }
+    }
+    void poll();
+    const timer = window.setInterval(() => void poll(), POLL_MS);
+
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+      window.clearInterval(timer);
+    };
+  }, [absorbVotes, ready, roomId, roomRowId]);
+
+  const commit = useCallback(
+    async (next: VotelyState) => {
+      const rowId = useVotelyHostStore.getState().roomRowId;
+      if (!rowId) return;
+      const previous = state;
+      setState(next);
+      setBusy(true);
+      try {
+        await persistVotelyState(rowId, next);
+      } catch (err) {
+        setState(previous);
+        toast.error(err instanceof Error ? err.message : "Could not save. Try again.");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [state],
+  );
+
+  const run = useCallback(
+    (build: () => VotelyState) => {
+      try {
+        void commit(build());
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Something went wrong.");
+      }
+    },
+    [commit],
+  );
+
+  const actions = {
+    savePresenters: (drafts: PresenterDraft[]) =>
+      run(() => savePresenters(state, drafts, newPresenterId)),
+    editPresenters: () => run(() => ({ ...state, phase: "setup" })),
+    setOrderMode: (orderMode: VotelyOrderMode) => run(() => ({ ...state, orderMode })),
+    start: (presenterId: string) => run(() => startPresenter(state, presenterId, Date.now())),
+    startNext: () =>
+      run(() => {
+        const next = nextAutoPresenter(state);
+        if (!next) throw new Error("Everyone has presented.");
+        return startPresenter(state, next.id, Date.now());
+      }),
+    endCurrent: () => run(() => endCurrentPresenter(state, Date.now())),
+  };
+
+  const closeRoom = useCallback(async () => {
+    setBusy(true);
+    try {
+      const rowId = useVotelyHostStore.getState().roomRowId;
+      if (rowId) {
+        await clearVotes(rowId).catch((err) => console.warn("[votely] clear votes failed:", err));
+        await closeRoomSession(rowId);
+      }
+    } finally {
+      useVotelyHostStore.getState().clearRoom();
+      setBusy(false);
+    }
+  }, []);
+
+  const startOver = useCallback(async () => {
+    await closeRoom();
+    setReady(false);
+    try {
+      await openRoom();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create a new room");
+    } finally {
+      setReady(true);
+    }
+  }, [closeRoom, openRoom]);
+
+  return {
+    ready,
+    error,
+    busy,
+    roomId,
+    roomRowId,
+    state,
+    votes,
+    bursts,
+    removeBurst,
+    guestCount,
+    actions,
+    closeRoom,
+    startOver,
+  };
+}
+
+export type VotelyHost = ReturnType<typeof useVotelyHost>;

@@ -1,22 +1,39 @@
-"use client";
+﻿"use client";
 
 import { AnimatePresence, motion } from "framer-motion";
 import Link from "next/link";
 import { useState } from "react";
 import { GUEST_PATH } from "@/lib/guestPaths";
-import { HOST_PATH, QUIZ_HOST_PATH } from "@/lib/hostPaths";
+import { hostPathForMode } from "@/lib/roomMode";
 import type { RoomMode } from "@/types/quiz";
 
 const MODES: { mode: RoomMode; label: string }[] = [
   { mode: "wordcloud", label: "Word Cloud" },
   { mode: "quiz", label: "Quiz" },
+  { mode: "votely", label: "Votely" },
 ];
+
+const HOST_CARD: Record<RoomMode, { title: string; body: string }> = {
+  wordcloud: {
+    title: "Host a Word Cloud",
+    body: "Create a room, share the QR, collect inputs, and view summaries.",
+  },
+  quiz: {
+    title: "Host a Quiz",
+    body: "Build a question deck, run live rounds with a timer, and crown the winner.",
+  },
+  votely: {
+    title: "Host Votely",
+    body: "List your presenters, time each talk, and let guests send hearts live.",
+  },
+};
 
 const EASE_OUT_EXPO = [0.16, 1, 0.3, 1] as const;
 
 export function HomeScreen() {
   const [mode, setMode] = useState<RoomMode>("wordcloud");
-  const isQuiz = mode === "quiz";
+  const showSameCodeHint = mode !== "wordcloud";
+  const hostCard = HOST_CARD[mode];
 
   return (
     <div className="relative flex min-h-dvh flex-col items-center justify-center overflow-hidden px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(4.5rem,env(safe-area-inset-top))]">
@@ -79,24 +96,22 @@ export function HomeScreen() {
             <span className="flex flex-1 flex-col gap-1">
               <span className="text-xl font-semibold">Join a room</span>
               <span className="text-sm leading-relaxed text-primary-fg/80">
-                Enter the host’s room code and your nickname to join and play.
+                Enter the hostโ€s room code and your nickname to join and play.
               </span>
             </span>
             <Arrow />
           </Link>
 
           <Link
-            href={isQuiz ? QUIZ_HOST_PATH : HOST_PATH}
+            href={hostPathForMode(mode)}
             className="group flex items-center gap-4 rounded-3xl border border-line bg-surface px-6 py-5 transition-[transform,border-color] duration-200 ease-out hover:-translate-y-0.5 hover:border-line-strong active:scale-[0.98]"
           >
             <span className="flex flex-1 flex-col gap-1">
               <span className="text-lg font-semibold text-fg">
-                {isQuiz ? "Host a Quiz" : "Host a Word Cloud"}
+                {hostCard.title}
               </span>
               <span className="text-sm leading-relaxed text-fg-muted">
-                {isQuiz
-                  ? "Build a question deck, run live rounds with a timer, and crown the winner."
-                  : "Create a room, share the QR, collect inputs, and view summaries."}
+                {hostCard.body}
               </span>
             </span>
             <Arrow className="text-primary-text" />
@@ -104,7 +119,7 @@ export function HomeScreen() {
         </nav>
 
         <AnimatePresence initial={false}>
-          {isQuiz ? (
+          {showSameCodeHint ? (
             <motion.p
               className="mt-5 text-center text-xs leading-relaxed text-fg-muted"
               initial={{ opacity: 0, y: 4 }}
@@ -112,7 +127,7 @@ export function HomeScreen() {
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.2 }}
             >
-              Guests join with the same room code and QR — no separate app.
+              Guests join with the same room code and QR โ€” no separate app.
             </motion.p>
           ) : null}
         </AnimatePresence>

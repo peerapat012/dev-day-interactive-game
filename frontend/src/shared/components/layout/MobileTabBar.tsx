@@ -61,6 +61,24 @@ function QuizIcon({ active }: { active: boolean }) {
   );
 }
 
+function HeartTabIcon({ active }: { active: boolean }) {
+  return (
+    <svg
+      className={`h-6 w-6 ${active ? "text-primary-text" : "text-fg-muted"}`}
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      aria-hidden
+    >
+      <path
+        strokeLinejoin="round"
+        d="M12 20s-7-4.3-8.9-8.7C1.7 8 3.6 4.8 6.9 4.8c2 0 3.3 1 5.1 2.9 1.8-1.9 3.1-2.9 5.1-2.9 3.3 0 5.2 3.2 3.8 6.5C19 15.7 12 20 12 20z"
+      />
+    </svg>
+  );
+}
+
 const ICON_BY_HREF: Record<
   (typeof GAME_NAV)[number]["href"],
   typeof CloudIcon
@@ -68,6 +86,7 @@ const ICON_BY_HREF: Record<
   "/host": CloudIcon,
   "/guest": SummaryIcon,
   "/quiz/host": QuizIcon,
+  "/votely/host": HeartTabIcon,
 };
 
 export function MobileTabBar() {
