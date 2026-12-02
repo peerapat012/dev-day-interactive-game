@@ -506,6 +506,17 @@ function BetweenPhase({ host, now }: { host: VotelyHost; now: number }) {
   const waiting = waitingPresenters(host.state);
   const [editing, setEditing] = useState(false);
 
+  function handleEndRound() {
+    void confirmDialog({
+      title: "End this round now?",
+      message: `${waiting.length} presenter${waiting.length === 1 ? "" : "s"} will not present. You see the results, then start the next round to go back to the lobby.`,
+      confirmLabel: "End round",
+      tone: "danger",
+    }).then((ok) => {
+      if (ok) host.actions.endRound();
+    });
+  }
+
   return (
     <div className="grid gap-6 lg:grid-cols-2">
       <section className="flex flex-col justify-center gap-4 rounded-3xl border border-line bg-surface p-8 text-center">
@@ -556,6 +567,15 @@ function BetweenPhase({ host, now }: { host: VotelyHost; now: number }) {
             <OrderModeToggle host={host} />
             <PresenterQueue host={host} presenters={waiting} />
             <StartNextButton host={host} />
+            <Button
+              type="button"
+              variant="ghost"
+              className="w-full border-danger/30 text-danger"
+              disabled={host.busy}
+              onClick={handleEndRound}
+            >
+              End round now
+            </Button>
           </>
         )}
       </section>

@@ -177,6 +177,26 @@ export async function sendHeart(
   return { ok: false, remaining: null, error: "Too many taps at once. Try again." };
 }
 
+/**
+ * Remove one presenter's hearts. A cancelled turn must free its rows: vote row ids
+ * come from (round, voter, seq), so leftovers would collide with the guest's next heart.
+ */
+export async function deleteVotesForPresenter(
+  roomRowId: string,
+  presenterId: string,
+): Promise<void> {
+  const votes = (await listVotes(roomRowId)).filter((v) => v.presenterId === presenterId);
+  await Promise.all(
+    votes.map((vote) =>
+      getTablesDB().deleteRow({
+        databaseId: APPWRITE.databaseId,
+        tableId: APPWRITE.votesTableId,
+        rowId: vote.$id,
+      }),
+    ),
+  );
+}
+
 /** Remove every heart for a room; called when the host closes or restarts it. */
 export async function clearVotes(roomRowId: string): Promise<void> {
   const votes = await listVotes(roomRowId);

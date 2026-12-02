@@ -9,6 +9,7 @@ import {
   resumeCurrentPresenter,
   duplicateOrders,
   endCurrentPresenter,
+  endRoundEarly,
   formatDuration,
   nextAutoPresenter,
   parseVotelyState,
@@ -166,6 +167,25 @@ describe("updateWaitingPresenters", () => {
 
   it("only works between turns", () => {
     expect(() => updateWaitingPresenters(lobbyWithThree(), [], idMaker())).toThrow();
+  });
+});
+
+describe("endRoundEarly", () => {
+  it("finishes the round with people still waiting, who stay unpresented", () => {
+    let state = lobbyWithThree();
+    state = startPresenter(state, state.presenters[0]!.id, 1000);
+    state = endCurrentPresenter(state, 2000);
+    const finished = endRoundEarly(state);
+    expect(finished.phase).toBe("finished");
+    const rows = buildScoreboard(finished.presenters, []);
+    expect(rows).toHaveLength(3);
+    const next = startNewRound(finished, [], 3000, idMaker());
+    expect(next.phase).toBe("lobby");
+    expect(next.history[0]?.results.filter((r) => r.durationMs === null)).toHaveLength(2);
+  });
+
+  it("only works between turns", () => {
+    expect(() => endRoundEarly(lobbyWithThree())).toThrow();
   });
 });
 

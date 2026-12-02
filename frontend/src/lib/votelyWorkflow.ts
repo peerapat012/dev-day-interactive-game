@@ -273,6 +273,14 @@ export function cancelCurrentPresenter(
   };
 }
 
+/** Between turns: close the round now. Anyone still waiting stays unpresented in the results. */
+export function endRoundEarly(state: VotelyState): VotelyState {
+  if (state.phase !== "between") {
+    throw new Error("You can end the round between turns.");
+  }
+  return { ...state, phase: "finished" };
+}
+
 export function endCurrentPresenter(state: VotelyState, nowMs: number): VotelyState {
   if (state.phase !== "presenting" || !state.currentPresenterId) return state;
   const presenters = state.presenters.map((p) =>
