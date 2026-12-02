@@ -3,13 +3,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   EMPTY_VOTELY_STATE,
+  cancelCurrentPresenter,
   endCurrentPresenter,
   nextAutoPresenter,
   parseVotelyState,
+  pauseCurrentPresenter,
   resetVotelyData,
+  resumeCurrentPresenter,
   savePresenters,
   startNewRound,
   startPresenter,
+  updateWaitingPresenters,
   votesInRound,
   type PresenterDraft,
   type VotelyOrderMode,
@@ -201,6 +205,8 @@ export function useVotelyHost() {
     savePresenters: (drafts: PresenterDraft[]) =>
       run(() => savePresenters(state, drafts, newPresenterId)),
     editPresenters: () => run(() => ({ ...state, phase: "setup" })),
+    updateWaiting: (drafts: PresenterDraft[]) =>
+      run(() => updateWaitingPresenters(state, drafts, newPresenterId)),
     setOrderMode: (orderMode: VotelyOrderMode) => run(() => ({ ...state, orderMode })),
     start: (presenterId: string) => run(() => startPresenter(state, presenterId, Date.now())),
     startNext: () =>
@@ -210,6 +216,9 @@ export function useVotelyHost() {
         return startPresenter(state, next.id, Date.now());
       }),
     endCurrent: () => run(() => endCurrentPresenter(state, Date.now())),
+    pause: () => run(() => pauseCurrentPresenter(state, Date.now())),
+    resume: () => run(() => resumeCurrentPresenter(state, Date.now())),
+    cancelCurrent: () => run(() => cancelCurrentPresenter(state, newPresenterId)),
   };
 
   /**

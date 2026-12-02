@@ -3,7 +3,10 @@ import {
   EMPTY_VOTELY_STATE,
   HEART_QUOTA,
   buildScoreboard,
+  cancelCurrentPresenter,
   checkVote,
+  pauseCurrentPresenter,
+  resumeCurrentPresenter,
   duplicateOrders,
   endCurrentPresenter,
   formatDuration,
@@ -14,6 +17,7 @@ import {
   savePresenters,
   startNewRound,
   startPresenter,
+  updateWaitingPresenters,
   votesInRound,
   type VotelyState,
 } from "@/lib/votelyWorkflow";
@@ -122,6 +126,94 @@ describe("startNewRound", () => {
     let state = lobbyWithThree();
     state = startPresenter(state, state.presenters[0]!.id, 0);
     expect(() => startNewRound(state, [], 1, idMaker())).toThrow();
+  });
+});
+
+describe("updateWaitingPresenters", () => {
+  function afterFirstTurn(): VotelyState {
+    let state = lobbyWithThree();
+    state = startPresenter(state, state.presenters[0]!.id, 1000);
+    return endCurrentPresenter(state, 2000);
+  }
+
+  it("keeps finished presenters and replaces the waiting ones", () => {
+    const state = afterFirstTurn();
+    const ann = state.presenters[0]!;
+    const next = updateWaitingPresenters(
+      state,
+      [
+        { order: 2, name: "Bee2", idea: "edited" },
+        { order: 4, name: "Dan", idea: "new" },
+      ],
+      idMaker(),
+    );
+    expect(next.phase).toBe("between");
+    expect(next.presenters[0]).toEqual(ann);
+    expect(next.presenters.map((p) => p.name)).toEqual(["Ann", "Bee2", "Dan"]);
+  });
+
+  it("goes to finished when nobody is left waiting", () => {
+    const next = updateWaitingPresenters(afterFirstTurn(), [], idMaker());
+    expect(next.phase).toBe("finished");
+    expect(next.presenters).toHaveLength(1);
+  });
+
+  it("rejects an order already used by a finished presenter", () => {
+    expect(() =>
+      updateWaitingPresenters(afterFirstTurn(), [{ order: 1, name: "Eve", idea: "" }], idMaker()),
+    ).toThrow(/different order/);
+  });
+
+  it("only works between turns", () => {
+    expect(() => updateWaitingPresenters(lobbyWithThree(), [], idMaker())).toThrow();
+  });
+});
+
+describe("pause, resume and cancel", () => {
+  function live(): VotelyState {
+    const state = lobbyWithThree();
+    return startPresenter(state, state.presenters[0]!.id, 10_000);
+  }
+
+  it("pause freezes the time and resume continues from it", () => {
+    const paused = pauseCurrentPresenter(live(), 40_000);
+    expect(paused.phase).toBe("paused");
+    expect(paused.pausedElapsedMs).toBe(30_000);
+    const resumed = resumeCurrentPresenter(paused, 100_000);
+    expect(resumed.phase).toBe("presenting");
+    expect(resumed.pausedElapsedMs).toBeNull();
+    expect(presentingDurationMs(resumed.presenters[0]!, 110_000)).toBe(40_000);
+  });
+
+  it("guests cannot vote while paused", () => {
+    const paused = pauseCurrentPresenter(live(), 40_000);
+    expect(checkVote(paused, paused.currentPresenterId!, 0)).toEqual({
+      ok: false,
+      reason: "not_presenting",
+    });
+  });
+
+  it("cancel from the first turn returns to the lobby with a fresh id", () => {
+    const state = live();
+    const oldId = state.currentPresenterId!;
+    const next = cancelCurrentPresenter(pauseCurrentPresenter(state, 20_000), idMaker());
+    expect(next.phase).toBe("lobby");
+    expect(next.currentPresenterId).toBeNull();
+    const ann = next.presenters.find((p) => p.name === "Ann")!;
+    expect(ann.id).not.toBe(oldId);
+    expect(ann.startedAtMs).toBeNull();
+  });
+
+  it("cancel after an earlier turn returns to between", () => {
+    let state = endCurrentPresenter(live(), 20_000);
+    state = startPresenter(state, state.presenters[1]!.id, 30_000);
+    expect(cancelCurrentPresenter(state, idMaker()).phase).toBe("between");
+  });
+
+  it("rejects pause, resume and cancel at the wrong time", () => {
+    expect(() => pauseCurrentPresenter(lobbyWithThree(), 0)).toThrow();
+    expect(() => resumeCurrentPresenter(live(), 0)).toThrow();
+    expect(() => cancelCurrentPresenter(lobbyWithThree(), idMaker())).toThrow();
   });
 });
 

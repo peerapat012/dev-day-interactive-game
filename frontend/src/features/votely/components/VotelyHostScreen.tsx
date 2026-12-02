@@ -103,7 +103,7 @@ export function VotelyHostScreen() {
           Round {host.state.round} · {host.guestCount} guest{host.guestCount === 1 ? "" : "s"}
         </p>
         <div className="ml-auto flex flex-wrap gap-2">
-          {phase === "lobby" || phase === "presenting" || phase === "between" ? (
+          {phase === "lobby" || phase === "presenting" || phase === "paused" || phase === "between" ? (
             <Button
               type="button"
               variant="ghost"
@@ -139,6 +139,7 @@ export function VotelyHostScreen() {
           {phase === "setup" ? <SetupPhase host={host} /> : null}
           {phase === "lobby" ? <LobbyPhase host={host} /> : null}
           {phase === "presenting" ? <StagePhase host={host} now={now} /> : null}
+          {phase === "paused" ? <PausedPhase host={host} /> : null}
           {phase === "between" ? <BetweenPhase host={host} now={now} /> : null}
           {phase === "finished" ? <FinishedPhase host={host} now={now} onNewRound={handleNewRound} /> : null}
         </motion.main>
@@ -429,16 +430,72 @@ function StagePhase({ host, now }: { host: VotelyHost; now: number }) {
         </p>
       </div>
 
-      <Button
-        type="button"
-        variant="danger"
-        className="min-w-56"
-        disabled={host.busy}
-        onClick={host.actions.endCurrent}
-      >
-        End {presenter.name}&rsquo;s turn
-      </Button>
+      <div className="flex flex-wrap items-center justify-center gap-3">
+        <Button
+          type="button"
+          variant="danger"
+          className="min-w-56"
+          disabled={host.busy}
+          onClick={host.actions.endCurrent}
+        >
+          End {presenter.name}&rsquo;s turn
+        </Button>
+        <Button type="button" variant="ghost" disabled={host.busy} onClick={host.actions.pause}>
+          Pause
+        </Button>
+        <CancelTurnButton host={host} presenterName={presenter.name} />
+      </div>
     </section>
+  );
+}
+
+function CancelTurnButton({ host, presenterName }: { host: VotelyHost; presenterName: string }) {
+  function handleCancel() {
+    void confirmDialog({
+      title: `Cancel ${presenterName}'s turn?`,
+      message:
+        "Their time and hearts from this turn are discarded and guests get those hearts back. They go back to the waiting list.",
+      confirmLabel: "Cancel turn",
+      tone: "danger",
+    }).then((ok) => {
+      if (ok) host.actions.cancelCurrent();
+    });
+  }
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      className="border-danger/30 text-danger"
+      disabled={host.busy}
+      onClick={handleCancel}
+    >
+      Cancel turn
+    </Button>
+  );
+}
+
+/** Voting is frozen. The host can show the QR for latecomers, then resume or cancel. */
+function PausedPhase({ host }: { host: VotelyHost }) {
+  const presenter = currentPresenter(host.state);
+  if (!presenter) return null;
+  return (
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,7fr)_minmax(0,3fr)]">
+      <RoomJoinPanel roomId={host.roomId} />
+      <section className="flex flex-col gap-4 rounded-3xl border border-line bg-surface p-6 text-center">
+        <p className="text-sm font-semibold uppercase tracking-[0.2em] text-fg-muted">Paused</p>
+        <h1 className="text-balance break-words text-3xl font-bold tracking-tight text-fg">
+          {presenter.name}
+        </h1>
+        {presenter.idea ? <p className="text-fg-secondary">{presenter.idea}</p> : null}
+        <p className="font-mono text-4xl font-bold tabular-nums text-fg">
+          {formatDuration(host.state.pausedElapsedMs ?? 0)}
+        </p>
+        <Button type="button" disabled={host.busy} onClick={host.actions.resume}>
+          Resume
+        </Button>
+        <CancelTurnButton host={host} presenterName={presenter.name} />
+      </section>
+    </div>
   );
 }
 
@@ -447,6 +504,7 @@ function BetweenPhase({ host, now }: { host: VotelyHost; now: number }) {
     .filter((p) => p.endedAtMs !== null)
     .sort((a, b) => (b.endedAtMs ?? 0) - (a.endedAtMs ?? 0))[0];
   const waiting = waitingPresenters(host.state);
+  const [editing, setEditing] = useState(false);
 
   return (
     <div className="grid gap-6 lg:grid-cols-2">
@@ -469,10 +527,37 @@ function BetweenPhase({ host, now }: { host: VotelyHost; now: number }) {
           <h2 className="text-xl font-bold text-fg">
             {waiting.length} still to present
           </h2>
+          {editing ? null : (
+            <Button
+              type="button"
+              variant="ghost"
+              className="min-h-10 shrink-0 whitespace-nowrap px-4"
+              disabled={host.busy}
+              onClick={() => setEditing(true)}
+            >
+              Edit list
+            </Button>
+          )}
         </div>
-        <OrderModeToggle host={host} />
-        <PresenterQueue host={host} presenters={waiting} />
-        <StartNextButton host={host} />
+        {editing ? (
+          <PresenterSetupForm
+            initial={waiting}
+            saving={host.busy}
+            allowEmpty
+            submitLabel="Save changes"
+            onCancel={() => setEditing(false)}
+            onSave={(drafts) => {
+              setEditing(false);
+              host.actions.updateWaiting(drafts);
+            }}
+          />
+        ) : (
+          <>
+            <OrderModeToggle host={host} />
+            <PresenterQueue host={host} presenters={waiting} />
+            <StartNextButton host={host} />
+          </>
+        )}
       </section>
     </div>
   );

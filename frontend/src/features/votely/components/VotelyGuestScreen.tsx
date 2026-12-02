@@ -143,6 +143,8 @@ function WaitingMessage({ phase, outOfHearts }: { phase: string; outOfHearts: bo
   const copy =
     phase === "finished"
       ? { title: "That's a wrap!", body: "All presenters are done. Check the host screen for results." }
+      : phase === "paused"
+        ? { title: "Paused", body: "The host paused voting. Hearts are back when the presenter resumes." }
       : phase === "between"
         ? {
             title: "Next presenter coming up",

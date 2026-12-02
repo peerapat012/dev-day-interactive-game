@@ -5,7 +5,7 @@
 
 export const HEART_QUOTA = 10;
 
-export type VotelyPhase = "setup" | "lobby" | "presenting" | "between" | "finished";
+export type VotelyPhase = "setup" | "lobby" | "presenting" | "paused" | "between" | "finished";
 export type VotelyOrderMode = "auto" | "manual";
 
 export interface Presenter {
@@ -38,6 +38,8 @@ export interface VotelyState {
   orderMode: VotelyOrderMode;
   presenters: Presenter[];
   currentPresenterId: string | null;
+  /** Time the current presenter had used when the host paused. Null unless paused. */
+  pausedElapsedMs: number | null;
   /** Starts at 1. Vote row ids include it, so seq numbers restart each round. */
   round: number;
   history: VotelyRound[];
@@ -74,6 +76,7 @@ export const EMPTY_VOTELY_STATE: VotelyState = {
   orderMode: "auto",
   presenters: [],
   currentPresenterId: null,
+  pausedElapsedMs: null,
   round: 1,
   history: [],
 };
@@ -90,6 +93,7 @@ export function parseVotelyState(raw: string | null | undefined): VotelyState {
       orderMode: parsed.orderMode === "manual" ? "manual" : "auto",
       presenters: parsed.presenters,
       currentPresenterId: parsed.currentPresenterId ?? null,
+      pausedElapsedMs: typeof parsed.pausedElapsedMs === "number" ? parsed.pausedElapsedMs : null,
       round: typeof parsed.round === "number" && parsed.round >= 1 ? parsed.round : 1,
       history: Array.isArray(parsed.history) ? parsed.history : [],
     };
@@ -146,6 +150,44 @@ export function savePresenters(
   };
 }
 
+/**
+ * Between turns: replace only the presenters who have not gone on stage.
+ * Finished presenters keep their ids, times and hearts. An empty list ends the round.
+ */
+export function updateWaitingPresenters(
+  state: VotelyState,
+  drafts: PresenterDraft[],
+  makeId: () => string,
+): VotelyState {
+  if (state.phase !== "between") {
+    throw new Error("You can edit the waiting list between turns.");
+  }
+  const kept = state.presenters.filter((p) => p.startedAtMs !== null);
+  const named = drafts
+    .map((d) => ({ ...d, name: d.name.trim(), idea: d.idea.trim() }))
+    .filter((d) => d.name.length > 0);
+  const dupes = duplicateOrders([
+    ...kept.map((p) => ({ order: p.order, name: p.name, idea: p.idea })),
+    ...named,
+  ]);
+  if (dupes.size > 0) {
+    throw new Error(`Each presenter needs a different order. Used more than once: ${[...dupes].join(", ")}.`);
+  }
+  const waiting = named.map<Presenter>((d) => ({
+    id: makeId(),
+    order: d.order,
+    name: d.name,
+    idea: d.idea,
+    startedAtMs: null,
+    endedAtMs: null,
+  }));
+  return {
+    ...state,
+    phase: waiting.length === 0 ? "finished" : "between",
+    presenters: sortPresenters([...kept, ...waiting]),
+  };
+}
+
 export function waitingPresenters(state: VotelyState): Presenter[] {
   return sortPresenters(state.presenters).filter((p) => p.startedAtMs === null);
 }
@@ -177,6 +219,57 @@ export function startPresenter(
     presenters: state.presenters.map((p) =>
       p.id === presenterId ? { ...p, startedAtMs: nowMs, endedAtMs: null } : p,
     ),
+  };
+}
+
+/** Freeze the live turn. Guests cannot vote and the host can open the lobby QR. */
+export function pauseCurrentPresenter(state: VotelyState, nowMs: number): VotelyState {
+  const current = currentPresenter(state);
+  if (state.phase !== "presenting" || !current) {
+    throw new Error("Nobody is presenting right now.");
+  }
+  return { ...state, phase: "paused", pausedElapsedMs: presentingDurationMs(current, nowMs) };
+}
+
+/** Continue the paused turn with the time it had already used. */
+export function resumeCurrentPresenter(state: VotelyState, nowMs: number): VotelyState {
+  const current = currentPresenter(state);
+  if (state.phase !== "paused" || !current) {
+    throw new Error("Nothing is paused.");
+  }
+  const elapsed = state.pausedElapsedMs ?? 0;
+  return {
+    ...state,
+    phase: "presenting",
+    pausedElapsedMs: null,
+    presenters: state.presenters.map((p) =>
+      p.id === current.id ? { ...p, startedAtMs: nowMs - elapsed, endedAtMs: null } : p,
+    ),
+  };
+}
+
+/**
+ * Drop the live or paused turn as if it never happened. The presenter gets a new id,
+ * so hearts already given stop counting and guests get them back.
+ */
+export function cancelCurrentPresenter(
+  state: VotelyState,
+  makeId: () => string,
+): VotelyState {
+  const current = currentPresenter(state);
+  if ((state.phase !== "presenting" && state.phase !== "paused") || !current) {
+    throw new Error("Nobody is presenting right now.");
+  }
+  const presenters = state.presenters.map((p) =>
+    p.id === current.id ? { ...p, id: makeId(), startedAtMs: null, endedAtMs: null } : p,
+  );
+  const anyoneDone = presenters.some((p) => p.startedAtMs !== null);
+  return {
+    ...state,
+    phase: anyoneDone ? "between" : "lobby",
+    currentPresenterId: null,
+    pausedElapsedMs: null,
+    presenters,
   };
 }
 
@@ -288,7 +381,7 @@ export function allRounds(state: VotelyState, votes: VoteLike[], nowMs: number):
 
 /** Drop every round's hearts and history but keep the presenter list, back at round 1. */
 export function resetVotelyData(state: VotelyState, makeId: () => string): VotelyState {
-  if (state.phase === "presenting") {
+  if (state.phase === "presenting" || state.phase === "paused") {
     throw new Error("End the current turn before clearing room data.");
   }
   return {

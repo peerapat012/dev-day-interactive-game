@@ -20,10 +20,17 @@ export function PresenterSetupForm({
   initial,
   saving,
   onSave,
+  onCancel,
+  allowEmpty = false,
+  submitLabel,
 }: {
   initial: Presenter[];
   saving: boolean;
   onSave: (drafts: PresenterDraft[]) => void;
+  onCancel?: () => void;
+  /** Lets the host save with every row blank, for editing a list that may end up empty. */
+  allowEmpty?: boolean;
+  submitLabel?: string;
 }) {
   const [rows, setRows] = useState<Row[]>(() => rowsFrom(initial));
   const filled = rows.filter((r) => r.name.trim()).length;
@@ -118,9 +125,18 @@ export function PresenterSetupForm({
           <PlusIcon className="mr-1.5 size-4" />
           Add presenter
         </Button>
-        <Button type="submit" disabled={saving || filled === 0 || dupes.size > 0}>
-          {saving ? "Saving…" : `Save ${filled} presenter${filled === 1 ? "" : "s"} and open lobby`}
-        </Button>
+        <div className="flex flex-col-reverse gap-3 sm:flex-row">
+          {onCancel ? (
+            <Button type="button" variant="ghost" onClick={onCancel}>
+              Cancel
+            </Button>
+          ) : null}
+          <Button type="submit" disabled={saving || (filled === 0 && !allowEmpty) || dupes.size > 0}>
+            {saving
+              ? "Saving…"
+              : (submitLabel ?? `Save ${filled} presenter${filled === 1 ? "" : "s"} and open lobby`)}
+          </Button>
+        </div>
       </div>
     </form>
   );
