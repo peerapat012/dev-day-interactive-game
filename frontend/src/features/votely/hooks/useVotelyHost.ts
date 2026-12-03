@@ -15,6 +15,7 @@ import {
   startNewRound,
   startPresenter,
   updateWaitingPresenters,
+  voteKey,
   votesInRound,
   type PresenterDraft,
   type VotelyOrderMode,
@@ -26,7 +27,6 @@ import { closeRoomSession } from "@/services/appwrite/rooms";
 import {
   clearVotes,
   createVotelyRoom,
-  deleteVotesForPresenter,
   getVotelyRoomByCode,
   listVotes,
   persistVotelyState,
@@ -79,9 +79,9 @@ export function useVotelyHost() {
 
   /** Add votes we have not seen; each new one also floats a heart. */
   const absorbVotes = useCallback((incoming: HeartVote[], animate: boolean) => {
-    const fresh = incoming.filter((v) => !seenVoteIds.current.has(v.$id));
+    const fresh = incoming.filter((v) => !seenVoteIds.current.has(voteKey(v)));
     if (fresh.length === 0) return;
-    for (const v of fresh) seenVoteIds.current.add(v.$id);
+    for (const v of fresh) seenVoteIds.current.add(voteKey(v));
     setVotes((prev) => [...prev, ...fresh]);
     if (animate) {
       setBursts((prev) => [...prev, ...fresh.flatMap((v) => burstForVote(v.$id))].slice(-MAX_BURSTS));
@@ -223,26 +223,9 @@ export function useVotelyHost() {
     endRound: () => run(() => endRoundEarly(state)),
     pause: () => run(() => pauseCurrentPresenter(state, Date.now())),
     resume: () => run(() => resumeCurrentPresenter(state, Date.now())),
+    /** Old hearts stay in the table but stop counting because the presenter id changes. */
+    cancelCurrent: () => run(() => cancelCurrentPresenter(state, newPresenterId)),
   };
-
-  /** Save the new state first, then free the cancelled turn's hearts so guests can vote again. */
-  const cancelCurrent = useCallback(async () => {
-    const rowId = useVotelyHostStore.getState().roomRowId;
-    const cancelledId = state.currentPresenterId;
-    if (!rowId || !cancelledId) return;
-    let next: VotelyState;
-    try {
-      next = cancelCurrentPresenter(state, newPresenterId);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not cancel this turn.");
-      return;
-    }
-    if (!(await commit(next))) return;
-    await deleteVotesForPresenter(rowId, cancelledId).catch((err) => {
-      console.warn("[votely] delete cancelled hearts failed:", err);
-      toast.error("Turn cancelled, but some hearts were not removed. Guests may not be able to vote.");
-    });
-  }, [commit, state]);
 
   /**
    * Save the new state first so history survives a failed cleanup. Old vote rows do
@@ -312,7 +295,7 @@ export function useVotelyHost() {
     bursts,
     removeBurst,
     guestCount,
-    actions: { ...actions, cancelCurrent },
+    actions,
     newRound,
     clearData,
     closeRoom,

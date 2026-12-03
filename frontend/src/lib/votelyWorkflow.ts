@@ -333,6 +333,14 @@ export function buildScoreboard(presenters: Presenter[], votes: VoteLike[]): Sco
   });
 }
 
+/**
+ * Identity of one heart for dedupe. The row id alone is not enough: it comes from
+ * (round, voter, seq), so a heart given again after a cancelled turn reuses the same id.
+ */
+export function voteKey(vote: { $id: string; presenterId: string }): string {
+  return `${vote.$id}:${vote.presenterId}`;
+}
+
 /** Votes cast for this round's presenters. Older rounds use other presenter ids. */
 export function votesInRound<T extends VoteLike>(votes: T[], state: VotelyState): T[] {
   const ids = new Set(state.presenters.map((p) => p.id));

@@ -121,8 +121,10 @@ const MAX_SEQ_RETRIES = 3;
 const CONFLICT_STATUS = 409;
 
 /**
- * Row id from (room, round, voter, seq) with seq in 1..HEART_QUOTA. Two taps from two
- * tabs that pick the same seq collide with a 409 instead of passing the quota.
+ * Row id from (room, round, voter, presenter, seq) with seq in 1..HEART_QUOTA. Two taps
+ * from two tabs that pick the same seq collide with a 409 instead of passing the quota.
+ * The presenter is part of the id so hearts left by a cancelled turn (new presenter id)
+ * never collide with hearts for the same presenter's next turn.
  * This guards honest clients only; the rule is not enforced on a server.
  */
 function fnv1a(text: string, seed: number): string {
@@ -137,8 +139,14 @@ function fnv1a(text: string, seed: number): string {
  * Plain hash, not crypto: `crypto.subtle` is missing on plain-http LAN URLs,
  * which is how phones open the dev server. Only uniqueness matters here.
  */
-function voteRowId(roomRowId: string, round: number, voterId: string, seq: number): string {
-  const key = `${roomRowId}:${round}:${voterId}:${seq}`;
+function voteRowId(
+  roomRowId: string,
+  round: number,
+  voterId: string,
+  presenterId: string,
+  seq: number,
+): string {
+  const key = `${roomRowId}:${round}:${voterId}:${presenterId}:${seq}`;
   return `v${[1, 2, 3, 4].map((seed) => fnv1a(key, seed)).join("")}`;
 }
 
@@ -159,7 +167,7 @@ export async function sendHeart(
       await getTablesDB().createRow({
         databaseId: APPWRITE.databaseId,
         tableId: APPWRITE.votesTableId,
-        rowId: voteRowId(roomRowId, state.round, voterId, check.seq),
+        rowId: voteRowId(roomRowId, state.round, voterId, presenterId, check.seq),
         data: {
           roomId: roomRowId,
           presenterId,
@@ -175,26 +183,6 @@ export async function sendHeart(
     }
   }
   return { ok: false, remaining: null, error: "Too many taps at once. Try again." };
-}
-
-/**
- * Remove one presenter's hearts. A cancelled turn must free its rows: vote row ids
- * come from (round, voter, seq), so leftovers would collide with the guest's next heart.
- */
-export async function deleteVotesForPresenter(
-  roomRowId: string,
-  presenterId: string,
-): Promise<void> {
-  const votes = (await listVotes(roomRowId)).filter((v) => v.presenterId === presenterId);
-  await Promise.all(
-    votes.map((vote) =>
-      getTablesDB().deleteRow({
-        databaseId: APPWRITE.databaseId,
-        tableId: APPWRITE.votesTableId,
-        rowId: vote.$id,
-      }),
-    ),
-  );
 }
 
 /** Remove every heart for a room; called when the host closes or restarts it. */

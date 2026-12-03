@@ -19,6 +19,7 @@ import {
   startNewRound,
   startPresenter,
   updateWaitingPresenters,
+  voteKey,
   votesInRound,
   type VotelyState,
 } from "@/lib/votelyWorkflow";
@@ -167,6 +168,13 @@ describe("updateWaitingPresenters", () => {
 
   it("only works between turns", () => {
     expect(() => updateWaitingPresenters(lobbyWithThree(), [], idMaker())).toThrow();
+  });
+});
+
+describe("voteKey", () => {
+  it("differs when the same row id is reused for a new presenter id", () => {
+    expect(voteKey({ $id: "v1", presenterId: "p1" })).not.toBe(voteKey({ $id: "v1", presenterId: "p2" }));
+    expect(voteKey({ $id: "v1", presenterId: "p1" })).toBe(voteKey({ $id: "v1", presenterId: "p1" }));
   });
 });
 
